@@ -1,9 +1,8 @@
-from collections import defaultdict
 from typing import Literal
-from random import randint
+from random import randint, random
 
 from pydantic import BaseModel
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 router = APIRouter(
     prefix="/recipes",
@@ -158,6 +157,20 @@ RECIPES: list[Recipe] = [
         "is_vegetarian": False,
         "rating": 4.8,
     }),
+    Recipe(**{
+        "id": 9,
+        "title": "салат",
+        "slug": "gralad",
+        "cuisine": "greek",
+        "difficulty": "easy",
+        "cooking_time": 15,
+        "servings": 2,
+        "calories_per_serving": 220,
+        "ingredients": ["огурцы", "томаты", "красный лук", "оливки", "сыр фета", "оливковое масло", "орегано"],
+        "is_vegetarian": True,
+        "rating": 4.3,
+    }),
+
 ]
 
 
@@ -248,15 +261,23 @@ async def get_recipes_stats():
 
     return result
 
-@router.get("/by-ingredients", response_model=list[RecipeBrief])
-async def get_recipes_by_ingredient(ingredient: str):
-    result = RECIPES
-    result = [
-        x for x in result
-        if any(ingredient.lower() in i.lower() for i in x.ingredients)
-    ]
 
-    return result
+
+@router.get("/by-ingredients", response_model=list[RecipeBrief])
+async def get_recipes_by_ingredients(
+        ingredients: list[str] = Query(default=[])
+):
+    recipes = RECIPES
+
+    if ingredients:
+        new_recipes = [
+            recipe for recipe in recipes
+            if all(i.lower() in recipe.ingredients for i in ingredients)
+        ]
+        return new_recipes
+    else:
+        return recipes
+
 
 @router.get("/random", response_model=RecipeDetail)
 async def get_random_recipe(
@@ -279,12 +300,45 @@ async def get_random_recipe(
 async def get_recipe(slug: str):
     result = RECIPES
 
-    result = next((x for x in result if x.slug == slug), None)
+    recipe = next((x for x in result if x.slug == slug), None)
 
-    if result is None:
+    if recipe is None:
         raise HTTPException(status_code=404, detail="Recipe not found")
 
     return result
+
+@router.get("/{slug}/similar", response_model=list[RecipeBrief])
+async def get_similar_recipe(slug: str):
+
+    recipes = RECIPES
+
+    recipe = next((x for x in recipes if x.slug == slug), None)
+
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    else:
+        new_recipes = [x for x in recipes if x.slug != recipe.slug and x.cuisine == recipe.cuisine]
+        result = random.sample(new_recipes, min(3,len(new_recipes)))
+        return result
+
+
+
+@router.get("/{slug}/scale")
+async def get_recipe_scale(
+        slug: str,
+        servings: int = Query(1, gt=0)
+):
+    result = RECIPES
+
+    recipe = next((x for x in result if x.slug == slug), None)
+
+    if recipe is None:
+        raise  HTTPException(status_code=404, detail="Recipe not found")
+    else:
+        calories = recipe.calories_per_serving * servings
+        return {'calories': calories}
+
+
 
 
 
